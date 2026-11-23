@@ -161,7 +161,8 @@ async function mcpSearchIssues(jql: string, max: number): Promise<JiraIssue[]> {
   const out: JiraIssue[] = [];
   let token: string | null = null;
   do {
-    const res = await callMcpJson(mcpTool('searchJiraIssuesUsingJql'), { cloudId: env.jira.cloudId, jql, maxResults: 20, fields: FIELDS, ...(token ? { nextPageToken: token } : {}) }, mcpOpts);
+    // view: 'evidence' — the connector's default compact view drops description/parent even when the fields are requested explicitly.
+    const res = await callMcpJson(mcpTool('searchJiraIssuesUsingJql'), { cloudId: env.jira.cloudId, jql, maxResults: 20, fields: FIELDS, view: 'evidence', responseContentFormat: 'markdown', ...(token ? { nextPageToken: token } : {}) }, mcpOpts);
     const { nodes, nextCursor } = mcpIssueNodes(res);
     out.push(...nodes.map(mapIssue));
     token = nextCursor;
@@ -170,7 +171,7 @@ async function mcpSearchIssues(jql: string, max: number): Promise<JiraIssue[]> {
 }
 
 async function mcpGetIssue(key: string): Promise<JiraIssue> {
-  const res = await callMcpJson(mcpTool('getJiraIssue'), { cloudId: env.jira.cloudId, issueIdOrKey: key, fields: FIELDS, fieldsByKeys: true }, mcpOpts);
+  const res = await callMcpJson(mcpTool('getJiraIssue'), { cloudId: env.jira.cloudId, issueIdOrKey: key, fields: FIELDS, fieldsByKeys: true, view: 'evidence', responseContentFormat: 'markdown' }, mcpOpts);
   return mapIssue(mcpFindIssue(res));
 }
 
@@ -246,7 +247,8 @@ const FIELDS = ['summary', 'description', 'status', 'issuetype', 'priority', 'la
 function mapIssue(raw: any): JiraIssue {
   const f = raw.fields || {};
   const parent = f.parent;
-  const epicKey = parent?.fields?.issuetype?.name === 'Epic' ? parent.key : f.customfield_10014 || parent?.key || null;
+  const epicLink = f.customfield_10014 || f.customFields?.['Epic Link']?.value || null; // the connector maps custom fields under customFields by name
+  const epicKey = parent?.fields?.issuetype?.name === 'Epic' ? parent.key : epicLink || parent?.key || null;
   return {
     key: raw.key,
     summary: f.summary || '',
