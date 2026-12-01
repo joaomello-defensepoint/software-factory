@@ -130,7 +130,7 @@ def kimai_existing(DATE):
     return ts[0].get("id") if ts else None
 
 def create(DATE, desc):
-    body = json.dumps({"begin": f"{DATE}T05:00:00-03:00", "end": f"{DATE}T13:00:00-03:00",
+    body = json.dumps({"begin": f"{DATE}T09:00:00-03:00", "end": f"{DATE}T17:00:00-03:00",
                        "project": 12, "activity": 7, "description": desc}).encode()
     req = urllib.request.Request(f"{KIMAI_BASE}/timesheets", data=body, method="POST",
                                  headers={"Authorization": "Bearer " + KIMAI,

@@ -20,7 +20,7 @@ Summary line opens from the run like any other session.
    nothing invented, and no `[Azure]`/`[Slack]` style tags (the format management asked for in Nov 2026). The
    gathered items stay visible on the run in the tab, so the prose can always be checked against them. If
    Claude is unavailable the server composes a plain fallback from the items and flags it for review.
-5. **Create** — `lt.py create` posts the 05:00–13:00 entry (project 12, activity 7) and the server DMs you
+5. **Create** — `lt.py create` posts the 09:00–17:00 entry (project 12, activity 7) and the server DMs you
    the status line on Slack (`🕒 Kimai auto-log: CREATED …` / `SKIPPED-…` / `ERROR …`), like the routine did.
 
 Empty rule: no commits, no Llama items, no meetings and no Slack discussions → `SKIPPED-EMPTY`, nothing is
