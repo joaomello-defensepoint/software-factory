@@ -261,15 +261,15 @@ async function execute(run: LoggerRun): Promise<void> {
     }
 
     // Phase 3 — Summary + Slack picks by Claude; the sections themselves stay verbatim
-    log(`Asking ${cfg.model} for the Summary line…`);
+    log(`Asking ${cfg.model} to write the day's description…`);
     const composed = await compose(run, gathered, cfg.model);
     if (composed) {
       gathered.summary = composed.summary;
       gathered.slackLines = composed.slack;
       patchRun(run.id, { sessionId: composed.sessionId, costUsd: composed.costUsd });
-      log(`Summary written (${composed.summary.length} chars) · Slack lines kept: ${composed.slack.length}`);
+      log(`Description written (${composed.summary.length} chars) · Slack discussions used: ${composed.slack.length}`);
     } else {
-      gathered.warnings.push('Claude could not write the Summary; entry composed from the gathered sections only');
+      gathered.warnings.push('Claude could not write the description; a plain fallback was composed from the gathered items — review it before logging');
       log('Claude failed; falling back to a deterministic description');
     }
     const description = buildDescription(gathered);
@@ -338,15 +338,19 @@ async function notifySlack(token: string, channel: string, text: string): Promis
   }
 }
 
-/** Entry text in the routine's exact shape: Summary first, then the gathered sections verbatim, empty ones omitted. */
+/**
+ * Entry text. Preferred: the plain narrative Claude wrote (2–4 sentences, ticket/PR numbers inline, meetings folded in,
+ * no tool tags — the format the manager asked for). Fallback when Claude is unavailable: the gathered items as plain
+ * sentences, still without tags.
+ */
 export function buildDescription(g: LoggerGathered): string {
+  if (g.summary) return g.summary;
   const parts: string[] = [];
-  if (g.summary) parts.push(`Summary: ${g.summary}`);
-  if (g.commitTop.length) parts.push(`[Azure] Top commits (by size):\n${g.commitTop.join('\n')}`);
-  if (g.llamaLines.length) parts.push(`[Llama] Worked on the following items:\n${g.llamaLines.join('\n')}`);
-  if (g.meetings.length) parts.push(`[Calendar] Key meetings:\n${g.meetings.join('\n')}`);
-  if (g.slackLines.length) parts.push(`[Slack] Key discussions:\n${g.slackLines.slice(0, 3).join('\n')}`);
-  return parts.join('\n\n');
+  if (g.commitTop.length) parts.push(`Commits: ${g.commitTop.join('; ')}.`);
+  if (g.llamaLines.length) parts.push(`Tracker items: ${g.llamaLines.join('; ')}.`);
+  if (g.slackLines.length) parts.push(`Discussions: ${g.slackLines.slice(0, 3).map((l) => l.replace(/^#\S+:\s*/, '')).join('; ')}.`);
+  if (g.meetings.length) parts.push(`Meetings: ${g.meetings.map((m) => m.replace(/^\d{2}:\d{2}\s+/, '')).join(', ')}.`);
+  return parts.join(' ');
 }
 
 async function compose(run: LoggerRun, g: LoggerGathered, model: string): Promise<{ summary: string; slack: string[]; sessionId: string | null; costUsd: number } | null> {
@@ -354,40 +358,42 @@ async function compose(run: LoggerRun, g: LoggerGathered, model: string): Promis
   const prompt = [
     `You are the timesheet writer for João Mello. Day being logged: ${run.date} (America/Sao_Paulo). Everything below was gathered deterministically; use ONLY it.`,
     '',
-    block('[Azure] commits that day (verbatim subjects, ranked by size):', g.commitTop),
+    block('Azure DevOps commits that day (verbatim subjects, ranked by size):', g.commitTop),
     '',
-    block('[Llama] tracker items updated that day:', g.llamaLines),
+    block('Llama tracker items updated that day:', g.llamaLines),
     '',
-    block('[Calendar] meetings attended:', g.meetings),
+    block('Calendar meetings attended:', g.meetings),
     '',
-    block('[Slack] candidate discussions João took part in (channel, time, thread excerpt):', g.slackCandidates),
+    block('Slack discussions João took part in (channel, time, thread excerpt):', g.slackCandidates),
     '',
-    'Produce:',
-    '1. "summary": AT MOST 300 characters. 1–2 plain, factual sentences naming the day\'s main accomplishment(s), synthesized from the commits, meetings and discussions. No inflation, no speculation — every claim must trace to the data above. Write impersonally (e.g. "Merged PR …", "Implemented …") — no name, no third person. Never mention personal matters (health, absences, breaks, time off, family).',
-    '2. "slack": up to 3 lines, one per WORK discussion worth recording, formatted exactly "#channel: <one-line topic>". Ignore announcements, social chatter and anything personal. Return an empty list when nothing qualifies.',
+    'Write the timesheet "description": a short plain-prose summary of what was done that day, 2–4 sentences, at most 600 characters.',
+    'Rules: accomplishments first, keeping ticket keys (IWC-…, EAM-…) and PR numbers inline; then any notable work discussion; then the meetings in one closing sentence ("Attended the QA stand-up and …"). Write impersonally ("Merged PR …", "Implemented …") — no name, no third person, no bullet points, no section tags like [Azure] or [Slack], no "Summary:" prefix.',
+    'Never invent work: every claim must trace to the data above. Never mention personal matters (health, absences, breaks, time off, family). Ignore announcements and social chatter.',
+    'Also return "slack": up to 3 lines "#channel: <one-line topic>" for the work discussions you used (empty list if none).',
   ].join('\n');
   try {
     const res = await runClaude({
       cwd: LOGGER_SCRIPTS_DIR,
       prompt,
       model,
-      minimalSystemPrompt: 'You write concise, factual timesheet summaries. You never invent work and never include personal matters. Answer only with the requested JSON.',
+      minimalSystemPrompt: 'You write concise, factual timesheet descriptions in plain prose. You never invent work and never include personal matters. Answer only with the requested JSON.',
       allowedTools: [],
       disallowedTools: ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Task', 'Agent'],
       maxTurns: 3,
       maxBudgetUsd: 1,
       outputSchema: {
         type: 'object',
-        properties: { summary: { type: 'string', maxLength: 300 }, slack: { type: 'array', items: { type: 'string' }, maxItems: 3 } },
-        required: ['summary', 'slack'],
+        properties: { description: { type: 'string', maxLength: 700 }, slack: { type: 'array', items: { type: 'string' }, maxItems: 3 } },
+        required: ['description', 'slack'],
         additionalProperties: false,
       },
       meta: { kind: 'logger', title: `Timesheet ${run.date}` },
     });
-    const out = (res.structured ?? tryJson(res.text)) as { summary?: string; slack?: string[] } | null;
-    if (!out || typeof out.summary !== 'string' || !out.summary.trim()) return null;
-    const summary = out.summary.trim().length > 300 ? `${out.summary.trim().slice(0, 297)}…` : out.summary.trim();
-    const slack = (Array.isArray(out.slack) ? out.slack : []).filter((s) => typeof s === 'string' && s.trim()).slice(0, 3);
+    const out = (res.structured ?? tryJson(res.text)) as { description?: string; slack?: string[] } | null;
+    const text = typeof out?.description === 'string' ? out.description.replace(/^Summary:\s*/i, '').replace(/\[(Azure|Llama|Calendar|Slack)\][^\n]*/g, '').trim() : '';
+    if (!text) return null;
+    const summary = text.length > 700 ? `${text.slice(0, 697)}…` : text;
+    const slack = (Array.isArray(out?.slack) ? out!.slack : []).filter((s) => typeof s === 'string' && s.trim()).slice(0, 3);
     return { summary, slack, sessionId: res.sessionId, costUsd: res.costUsd };
   } catch (e) {
     logger.warn({ err: e }, 'logger compose failed');

@@ -14,10 +14,12 @@ Summary line opens from the run like any other session.
    meetings you accepted or organised (top 3). Best effort.
 3. **Slack** — `slack_context.py` reads the configured channels **as you** (user token) and keeps the threads
    you took part in. The bot never joins a channel. Best effort; see the scopes note below.
-4. **Summary** — only this step uses Claude (model `logger.model`, Opus by default). It receives the gathered
-   data and returns a Summary line (≤ 300 characters, impersonal, no personal matters, nothing invented)
-   plus up to three `#channel: topic` lines. The entry text is then composed by the server with the gathered
-   sections **verbatim**, in the exact shape the cloud routine used.
+4. **Description** — only this step uses Claude (model `logger.model`, Opus by default). It receives the gathered
+   data and writes the entry as **plain prose**: 2–4 sentences, accomplishments first with ticket keys and PR
+   numbers inline, notable discussions next, meetings in a closing sentence. Impersonal, no personal matters,
+   nothing invented, and no `[Azure]`/`[Slack]` style tags (the format management asked for in Nov 2026). The
+   gathered items stay visible on the run in the tab, so the prose can always be checked against them. If
+   Claude is unavailable the server composes a plain fallback from the items and flags it for review.
 5. **Create** — `lt.py create` posts the 05:00–13:00 entry (project 12, activity 7) and the server DMs you
    the status line on Slack (`🕒 Kimai auto-log: CREATED …` / `SKIPPED-…` / `ERROR …`), like the routine did.
 
