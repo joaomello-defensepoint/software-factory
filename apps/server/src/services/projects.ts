@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import type { LoggerConfig, Project } from '@sf/shared';
-import { CONFIG_PATH, DEFAULT_PROJECTS_ROOT, DEFAULT_VAULT_ROOT, ensureDirs } from '../config.js';
+import { CONFIG_PATH, DEFAULT_PROJECTS_ROOT, DEFAULT_VAULT_ROOT, REPO_ROOT, ensureDirs } from '../config.js';
 import { git } from './shell.js';
 import { listWorktrees } from './worktrees.js';
 
@@ -110,6 +110,77 @@ export function defaultConfig(): FactoryConfig {
         ado: { project: 'WebAuth2.0', repo: 'IndySoft.EnterpriseBff' },
         jiraProject: null,
       },
+      {
+        id: 'auth-bridge',
+        name: 'IndySoft.AuthBridge',
+        path: repo('IndySoft.AuthBridge'),
+        baseBranches: ['development', 'master'],
+        designDocs: ['CLAUDE.md', 'README.md', 'docs/ai', '.claude/agents'],
+        vault: null,
+        ado: { project: 'WebAuth2.0', repo: 'IndySoft.AuthBridge' },
+        jiraProject: null,
+      },
+      {
+        id: 'webauth',
+        name: 'WebAuth2.0',
+        path: repo('WebAuth2.0'),
+        baseBranches: ['master'],
+        designDocs: ['CLAUDE.md', 'docs/README.md', 'docs/guides', 'docs/reference', 'docs/on-prem.md'],
+        vault: null,
+        ado: { project: 'WebAuth2.0', repo: 'WebAuth2.0' },
+        jiraProject: null,
+      },
+      {
+        id: 'free-form',
+        name: 'free-form',
+        path: repo('free-form'),
+        baseBranches: ['main'],
+        designDocs: ['AGENTS.md', 'README.md', 'docs/DOCUMENT-V6.md', 'docs/FORMENGINE-MAP.md'],
+        vault: null,
+        ado: { project: 'Design', repo: 'free-form' },
+        jiraProject: null,
+      },
+      {
+        id: 'free-grid',
+        name: 'free-grid',
+        path: repo('free-grid'),
+        baseBranches: ['main'],
+        designDocs: ['AGENTS.md', 'README.md'],
+        vault: null,
+        ado: { project: 'Design', repo: 'free-grid' },
+        jiraProject: null,
+      },
+      {
+        id: 'quality',
+        name: 'Quality',
+        path: repo('Quality'),
+        baseBranches: ['develop', 'main'],
+        designDocs: ['CLAUDE.md', 'README.md', 'docs/README.md', 'docs/adr', 'docs/decisions', 'docs/contributing'],
+        vault: null,
+        ado: { project: 'Quality', repo: 'Quality' },
+        jiraProject: null,
+      },
+      {
+        id: 'coding-factory',
+        name: 'IndySoft Coding Factory',
+        // The checkout folder keeps the URL-encoded name from the ADO clone.
+        path: repo('IndySoft%20Coding%20Factory'),
+        baseBranches: ['main'],
+        designDocs: ['CLAUDE.md', 'AGENTS.md', 'README.md', 'docs/handover.md', 'docs/verification.md', 'docs/deployment-plan.md'],
+        vault: null,
+        ado: { project: 'IndySoft Coding Factory', repo: 'IndySoft Coding Factory' },
+        jiraProject: null,
+      },
+      {
+        id: 'software-factory',
+        name: 'softwarefactory',
+        path: REPO_ROOT,
+        baseBranches: ['main'],
+        designDocs: ['README.md', 'docs/ARCHITECTURE.md', 'docs/WORKFLOWS.md', 'docs/LOGGER.md'],
+        vault: null,
+        ado: null, // GitHub (joaomello-defensepoint/software-factory)
+        jiraProject: null,
+      },
     ],
     board: {
       defaultWorkflow: 'maestro-loop',
@@ -203,6 +274,10 @@ export function guessProjectForKey(key: string | null, title: string): string | 
   const t = `${key ?? ''} ${title}`.toLowerCase();
   if (/kiosk/.test(t)) return cfg.projects.find((p) => p.id === 'enterprise-kiosk')?.id ?? null;
   if (/custeqwork|customer portal|portal/.test(t)) return cfg.projects.find((p) => p.id === 'new-customer-portal')?.id ?? null;
+  if (/authbridge|auth bridge/.test(t)) return cfg.projects.find((p) => p.id === 'auth-bridge')?.id ?? null;
+  if (/webauth/.test(t)) return cfg.projects.find((p) => p.id === 'webauth')?.id ?? null;
+  if (/free-form|freeform/.test(t)) return cfg.projects.find((p) => p.id === 'free-form')?.id ?? null;
+  if (/free-grid|freegrid/.test(t)) return cfg.projects.find((p) => p.id === 'free-grid')?.id ?? null;
   if (/bff|oidc|auth/.test(t)) return cfg.projects.find((p) => p.id === 'enterprise-bff')?.id ?? null;
   if (/^iwc-|^eam-/.test(t)) return cfg.projects.find((p) => p.id === 'enterprise-web')?.id ?? null;
   return null;
