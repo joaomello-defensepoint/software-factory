@@ -110,7 +110,7 @@ export function LoggerPage() {
                 </Tooltip>
                 {Object.entries(s.secrets).map(([k, ok]) => (
                   <Tooltip key={k} title={ok ? `${k} present in ${s.secretsPath}` : `${k} missing in ${s.secretsPath}`}>
-                    <Chip size="small" label={SECRET_LABELS[k] || k} color={ok ? 'success' : 'warning'} variant="outlined" />
+                    <Chip size="small" label={SECRET_LABELS[k] || (s.config.slackWorkspaces ?? []).find((w) => w.tokenEnv === k)?.name.concat(' Slack (you, reads)') || k} color={ok ? 'success' : 'warning'} variant="outlined" />
                   </Tooltip>
                 ))}
                 <Chip size="small" label={`model ${s.config.model}`} variant="outlined" />

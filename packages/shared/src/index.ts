@@ -466,7 +466,17 @@ export interface LoggerConfig {
   slackUserId: string;
   /** Channels to scan for discussions, id → #name. */
   slackChannels: Record<string, string>;
+  /** Other workspaces, each read with its own user token from logger.env; participation is matched against that token's owner. */
+  slackWorkspaces: LoggerSlackWorkspace[];
   notifySlack: boolean;
+}
+
+export interface LoggerSlackWorkspace {
+  name: string;
+  /** logger.env key holding the workspace's user token (xoxp-…). */
+  tokenEnv: string;
+  /** Channels to scan for discussions, id → #name. */
+  channels: Record<string, string>;
 }
 
 export interface LoggerState {

@@ -14,8 +14,8 @@ import { runClaude } from './claude.js';
  * Daily Kimai (Tempo) time logger — the local replacement for the claude.ai "Tempo Logger" routine.
  *
  * Deterministic parts run as scripts in apps/logger (lt.py gathers ADO commits + Llama items and talks to Kimai,
- * gcal_meetings.py reads the calendar through the service account, slack_context.py reads the channels with the
- * bot token). Claude is only asked to write the Summary line and pick the Slack discussions; the entry itself is
+ * gcal_meetings.py reads the calendar through the service account, slack_context.py reads the channels as you,
+ * one user token per workspace). Claude is only asked to write the Summary line and pick the Slack discussions; the entry itself is
  * composed here with the gathered sections verbatim, so nothing can be invented. Secrets come from
  * ~/.claude/software-factory/logger.env and never enter the prompt.
  */
@@ -227,29 +227,55 @@ async function execute(run: LoggerRun): Promise<void> {
       log(`Calendar meetings: ${gathered.meetings.length}`);
     } else gathered.warnings.push('GCAL_SA_KEY missing: no [Calendar] section');
 
-    // Phase 2 — Slack discussions (best effort): read as the user (SLACK_USER_TOKEN) so the bot stays out of the channels
-    const slackReader = secrets.SLACK_USER_TOKEN ? 'user' : secrets.SLACK_BOT_TOKEN ? 'bot' : null;
-    if (slackReader && cfg.slackUserId && Object.keys(cfg.slackChannels).length) {
-      const slackEnv = { ...env, SLACK_USER_ID: cfg.slackUserId, SLACK_CHANNELS: Object.entries(cfg.slackChannels).map(([id, name]) => `${id}:${name.replace(/^#/, '')}`).join(',') };
+    // Phase 2 — Slack discussions (best effort): each workspace is read as you (its user token) so no bot joins the
+    // channels; the main workspace falls back to the bot token. A channel shared between workspaces is read once.
+    const readers = [
+      { name: 'main', kind: secrets.SLACK_USER_TOKEN ? 'user' : 'bot', tokenEnv: 'SLACK_USER_TOKEN', token: secrets.SLACK_USER_TOKEN || secrets.SLACK_BOT_TOKEN, userId: cfg.slackUserId, channels: cfg.slackChannels },
+      // userId '' → slack_context.py resolves the token's owner, since member ids differ per workspace
+      ...(cfg.slackWorkspaces ?? []).map((w) => ({ name: w.name, kind: 'user', tokenEnv: w.tokenEnv, token: secrets[w.tokenEnv], userId: '', channels: w.channels })),
+    ];
+    const slackSeen = new Set<string>();
+    let slackRead = 0;
+    for (const r of readers) {
+      const channels = Object.entries(r.channels ?? {}).filter(([id]) => !slackSeen.has(id));
+      if (!channels.length) continue;
+      if (!r.token || (r.name === 'main' && !r.userId)) {
+        gathered.warnings.push(`Slack ${r.name}: skipped (${r.token ? 'no slackUserId' : `no ${r.tokenEnv} in logger.env`})`);
+        continue;
+      }
+      channels.forEach(([id]) => slackSeen.add(id));
+      const slackEnv = {
+        ...env,
+        SLACK_USER_TOKEN: r.kind === 'user' ? r.token : '',
+        SLACK_BOT_TOKEN: r.kind === 'bot' ? r.token : '',
+        SLACK_USER_ID: r.userId,
+        SLACK_CHANNELS: channels.map(([id, name]) => `${id}:${name.replace(/^#/, '')}`).join(','),
+      };
       const sl = await sh('python3', [path.join(LOGGER_SCRIPTS_DIR, 'slack_context.py')], { cwd: LOGGER_SCRIPTS_DIR, env: slackEnv, timeoutMs: 180_000 });
       const data = parse<{ error?: string; channels: Array<{ name: string; error: string | null; discussions: Array<{ messages: Array<{ name: string; time: string; text: string }> }> }> }>(sl.stdout, { channels: [] });
-      fs.writeFileSync(path.join(dir, 'slack.json'), sl.stdout || '{}');
-      if (data.error) gathered.warnings.push(`Slack: ${data.error}`);
-      const errors = new Set(data.channels.filter((c) => c.error).map((c) => c.error as string));
-      if (errors.size)
-        gathered.warnings.push(
-          slackReader === 'user'
-            ? `Slack channels unreadable as you (${[...errors].join(', ')}): the user token needs the user scopes channels:history, groups:history and users:read (reinstall the app after adding them)`
-            : `Slack channels unreadable (${[...errors].join(', ')}): no SLACK_USER_TOKEN in logger.env, and the bot token can only read channels it is a member of with channels:history, groups:history and users:read`,
-        );
-      for (const ch of data.channels) {
+      fs.writeFileSync(path.join(dir, r.name === 'main' ? 'slack.json' : `slack-${r.name.replace(/[^\w-]/g, '_')}.json`), sl.stdout || '{}');
+      slackRead++;
+      if (data.error) gathered.warnings.push(`Slack ${r.name}: ${data.error}`);
+      const failed = (data.channels ?? []).filter((c) => c.error);
+      const unseen = failed.filter((c) => c.error === 'channel_not_found' || c.error === 'not_in_channel');
+      const other = failed.filter((c) => !unseen.includes(c));
+      const list = (cs: typeof failed) => cs.map((c) => `#${c.name} (${c.error})`).join(', ');
+      if (r.kind === 'bot' && failed.length)
+        gathered.warnings.push(`Slack ${r.name}: unreadable ${list(failed)}: no SLACK_USER_TOKEN in logger.env, and the bot token can only read channels it is a member of with channels:history, groups:history and users:read`);
+      else {
+        if (unseen.length) gathered.warnings.push(`Slack ${r.name}: ${list(unseen)}: not visible to the ${r.tokenEnv} owner (wrong channel id, or not a member of the private channel)`);
+        if (other.length) gathered.warnings.push(`Slack ${r.name}: ${list(other)}: ${r.tokenEnv} needs the user scopes channels:history, groups:history and users:read (reinstall the app after adding them)`);
+      }
+      const before = gathered.slackCandidates.length;
+      for (const ch of data.channels ?? []) {
         for (const d of ch.discussions) {
           const text = d.messages.map((m) => `${m.name}: ${m.text}`).join(' | ');
           gathered.slackCandidates.push(`#${ch.name} ${d.messages[0]?.time ?? ''} ${text.length > 700 ? `${text.slice(0, 700)}…` : text}`);
         }
       }
-      log(`Slack (read as ${slackReader}) discussions with you: ${gathered.slackCandidates.length}${errors.size ? ' (channels unreadable, see warnings)' : ''}`);
-    } else gathered.warnings.push('Slack reading skipped (no SLACK_USER_TOKEN/SLACK_BOT_TOKEN, user id or channels configured)');
+      log(`Slack ${r.name} (read as ${r.kind}) discussions with you: ${gathered.slackCandidates.length - before}${failed.length ? ' (channels unreadable, see warnings)' : ''}`);
+    }
+    if (!slackRead && !gathered.warnings.some((w) => w.startsWith('Slack '))) gathered.warnings.push('Slack reading skipped (no channels configured)');
 
     // Empty rule
     if (!gathered.commitTop.length && !gathered.llamaLines.length && !gathered.meetings.length && !gathered.slackCandidates.length) {
@@ -549,7 +575,7 @@ export async function loggerState(): Promise<LoggerState> {
   const res = await sh('az', ['account', 'show', '-o', 'none'], { timeoutMs: 15_000 });
   return {
     config: cfg,
-    secrets: Object.fromEntries(SECRET_KEYS.map((k) => [k, !!secrets[k]])),
+    secrets: Object.fromEntries([...SECRET_KEYS, ...(cfg.slackWorkspaces ?? []).map((w) => w.tokenEnv)].map((k) => [k, !!secrets[k]])),
     secretsPath: LOGGER_ENV_PATH,
     adoViaAz: res.code === 0,
     running: loggerRunning(),

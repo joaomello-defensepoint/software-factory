@@ -135,6 +135,7 @@ export function defaultConfig(): FactoryConfig {
       model: 'opus',
       slackUserId: 'U095NNEUH98',
       slackChannels: { C039TK0Q346: '#product-dev-qa', C0911MBFNSX: '#delta-techops', C0BC2P000RZ: '#eam-conversion', C0C1WK5HJF5: '#eam-v15' },
+      slackWorkspaces: [],
       notifySlack: true,
     },
   };
