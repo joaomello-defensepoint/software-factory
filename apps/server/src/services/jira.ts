@@ -214,7 +214,7 @@ async function mcpCreateIssue(input: CreateIssueInput): Promise<JiraIssue> {
   if (input.priority) args.priority = input.priority;
   if (input.assignToMe) args.assignee = (await mcpMyself()).accountId;
   const res = await callMcpJson(mcpTool('createJiraIssue'), args, mcpOpts);
-  const key = res?.key ?? res?.issue?.key ?? res?.data?.key ?? res?.issueKey;
+  const key = res?.key ?? res?.issue?.key ?? res?.data?.key ?? res?.issueKey ?? mcpIssueNodes(res).nodes[0]?.key;
   if (!key) throw new Error(`createJiraIssue returned no key: ${JSON.stringify(res).slice(0, 300)}`);
   return mcpGetIssue(String(key));
 }
